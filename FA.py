@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-
+#FA.py
 # Income Statement Formulas
 
 class Company:
@@ -298,7 +298,7 @@ class Company:
     def ev_to_operating_income(self):
         """Calculates the EV to Operating Income (EBIT) ratio for all years."""
         self.calculate_metrics(
-            'EV_EBIT', year, quarter,
+            'ev_to_ebit', year, quarter,
             lambda fi: self._calculate_ev(fi) / int(fi.get('operating_income', 1))
         )
     
@@ -415,7 +415,7 @@ class Company:
         The earnings-based version of interest coverage.
         Distinct from your cash flow version (cf_interest_coverage_ratio).
         """
-        self.calculate_metrics('ebit_interest_coverage', year, quarter,
+        self.calculate_metrics('interest_coverage', year, quarter,
             lambda fi: (
                 int(fi.get('operating_profit', 0)) /
                 int(fi.get('finance_cost', 1))
