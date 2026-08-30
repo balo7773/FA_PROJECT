@@ -251,7 +251,7 @@ class Analysis(Company):
             },
         ],
 
-        'debt_to_assets': [
+        'debt_to_asset': [
             {
                 'condition': lambda v, g: v > 1.0,
                 'flag': 'red',
@@ -1168,9 +1168,14 @@ class Analysis(Company):
             },
             # Green: undervalued
             {
-                'condition': lambda v, g: 0 < v <= 8,
+                'condition': lambda v, g: 0 < v <= 8 and g < 0,
+                'flag': 'yellow',
+                'message': 'P/E is very low and falling. This may indicate earnings are collapsing faster than the share price is adjusting — apparent cheapness masking fundamental deterioration.'
+            },
+            {
+                'condition': lambda v, g: 0 < v <= 8 and g >= 0,
                 'flag': 'green',
-                'message': 'Low P/E (below 8). The stock is cheap relative to its earnings, possibly because of low growth expectations or market neglect.'
+                'message': 'Low P/E (below 8) and stable or improving. The stock appears genuinely cheap relative to earnings with no deteriorating trend.'
             },
             # Yellow: fair value but rising
             {
@@ -1216,6 +1221,12 @@ class Analysis(Company):
                 'condition': lambda v, g: 0 < v <= 1,
                 'flag': 'green',
                 'message': 'Low P/B (below 1). The stock is trading below its book value, which may indicate undervaluation or concerns about asset quality.'
+            },
+            # Yellow: Below book value and still falling
+            {
+                'condition': lambda v, g: 0 < v <= 1 and g < 0,
+                'flag': 'yellow',
+                'message': 'P/B is below book value and still falling. The discount may reflect deteriorating asset quality or accelerating losses rather than genuine undervaluation.'
             },
             # Yellow: fair value but rising
             {
@@ -1287,9 +1298,9 @@ class Analysis(Company):
                 'message': 'P/S is above 5, indicating very high growth expectations. Such valuations are common for early‑stage or hyper‑growth companies but carry substantial risk.'
             },
         ],
-        'p_to_fcf': [
+        'price_to_fcf': [
             {
-                'condition': lambda v, g: v < 0,
+                'condition': lambda v, g: v <= 0,
                 'flag': 'red',
                 'message': 'P/FCF is negative because free cash flow is negative. The company is not generating positive cash after investments, making the multiple meaningless.'
             },
@@ -1327,7 +1338,7 @@ class Analysis(Company):
         'ev_to_ebit': [
             # Red: negative EBIT
             {
-                'condition': lambda v, g: v < 0,
+                'condition': lambda v, g: v <= 0,
                 'flag': 'red',
                 'message': 'EV/EBIT is negative because operating income is negative. The company is losing money from its core operations.'
             },
@@ -1408,7 +1419,7 @@ class Analysis(Company):
         ],
         'ev_to_fcf': [
             {
-                'condition': lambda v, g: v <- 0,
+                'condition': lambda v, g: v <= 0,
                 'flag': 'red',
                 'message': 'EV/FCF is negative because free cash flow is negative. The company is not generating positive cash after investments, making the multiple meaningless.'
             },
@@ -1543,14 +1554,48 @@ class Analysis(Company):
     def __init__(self, name: str):
         super().__init__(name)
 
-    def evaluate(self, metric_name, year, quarter):
+    def evaluate(self, metric_name, year, quarter, growth_mode='yoy_same_quarter'):
         value = self.output[year][quarter].get(metric_name)
-        
-        # Compute growth only if base year is provided
         growth = None
-        base_year = year - 1
-        growth = self.calculate_yoy_growth(base_year, year, metric_name)
-        
+
+        if quarter == 'FY':
+            base_year = year - 1
+            growth = self.calculate_yoy_growth(base_year, year, metric_name)
+
+        elif quarter in ['Q1', 'Q2', 'Q3', 'Q4']:
+            quarter_no = int(quarter[-1])
+
+            if growth_mode == 'yoy_same_quarter':
+                # Same quarter prior year — removes seasonality
+                growth = self.calculate_qoq_growth(
+                    base_year=year - 1,
+                    base_quarter=quarter,
+                    compare_year=year,
+                    compare_quarter=quarter,
+                    metric_name=metric_name
+                )
+
+            elif growth_mode == 'sequential':
+                if quarter_no == 1:
+                    # Q1 has no prior quarter in same year
+                    # Fall back to Q4 of prior year
+                    growth = self.calculate_qoq_growth(
+                        base_year=year - 1,
+                        base_quarter='Q4',
+                        compare_year=year,
+                        compare_quarter=quarter,
+                        metric_name=metric_name
+                    )
+                else:
+                    prev_quarter = f'Q{quarter_no - 1}'
+                    growth = self.calculate_qoq_growth(
+                        base_year=year,
+                        base_quarter=prev_quarter,
+                        compare_year=year,
+                        compare_quarter=quarter,
+                        metric_name=metric_name
+                    )
+
         rules = self.RULES.get(metric_name, [])
         for rule in rules:
             if rule['condition'](value, growth):
@@ -1564,12 +1609,12 @@ class Analysis(Company):
     def cross_check_liquidity(self, year, quarter):
     
         current = self.evaluate('current_ratio', year, quarter)
-        quick   = self.evaluate('quick_ratio', year, quarter)
-        cash    = self.evaluate('cash_ratio', year, quarter)
+        quick = self.evaluate('quick_ratio', year, quarter)
+        cash = self.evaluate('cash_ratio', year, quarter)
 
         current_flag = current['flag'] if current else None
-        quick_flag   = quick['flag']   if quick   else None
-        cash_flag    = cash['flag']    if cash    else None
+        quick_flag = quick['flag'] if quick else None
+        cash_flag = cash['flag'] if cash else None
 
         results = []
         if all(f == 'red' for f in [current_flag, quick_flag, cash_flag]):
@@ -1587,16 +1632,16 @@ class Analysis(Company):
 
     def cross_check_solvency(self, year, quarter):
     
-        de      = self.evaluate('debt_to_equity', year, quarter)
-        da      = self.evaluate('debt_to_assets', year, quarter)
-        em      = self.evaluate('equity_multiplier', year, quarter)
-        ic      = self.evaluate('interest_coverage', year, quarter)
+        de = self.evaluate('debt_to_equity', year, quarter)
+        da = self.evaluate('debt_to_asset', year, quarter)
+        em = self.evaluate('equity_multiplier', year, quarter)
+        ic = self.evaluate('interest_coverage', year, quarter)
 
-        de_flag  = de['flag']    if de else None
-        da_flag  = da['flag']    if da else None
-        em_flag  = em['flag']    if em else None
-        ic_flag  = ic['flag']    if ic else None
-        de_value = de['value']   if de else None
+        de_flag = de['flag'] if de else None
+        da_flag = da['flag'] if da else None
+        em_flag = em['flag'] if em else None
+        ic_flag = ic['flag'] if ic else None
+        de_value = de['value'] if de else None
 
         results = []
         
@@ -1709,16 +1754,16 @@ class Analysis(Company):
 
     def cross_check_cashflow(self, year, quarter):
 
-        eq   = self.evaluate('earnings_quality_ratio', year, quarter)
+        eq = self.evaluate('earnings_quality_ratio', year, quarter)
         fcf_ni = self.evaluate('fcf_to_net_income', year, quarter)
-        fcf_m  = self.evaluate('fcf_margin', year, quarter)
-        capex  = self.evaluate('capex_to_revenue', year, quarter)
+        fcf_m = self.evaluate('fcf_margin', year, quarter)
+        capex = self.evaluate('capex_to_revenue', year, quarter)
         ocf_ic = self.evaluate('ocf_interest_coverage_ratio', year, quarter)
 
-        eq_flag    = eq['flag']     if eq     else None
+        eq_flag = eq['flag'] if eq else None
         fcf_ni_flag = fcf_ni['flag'] if fcf_ni else None
-        fcf_m_flag  = fcf_m['flag']  if fcf_m  else None
-        capex_flag  = capex['flag']  if capex  else None
+        fcf_m_flag = fcf_m['flag']  if fcf_m  else None
+        capex_flag = capex['flag']  if capex  else None
         ocf_ic_flag = ocf_ic['flag'] if ocf_ic else None
 
         results = []
@@ -1749,6 +1794,13 @@ class Analysis(Company):
             results.append({
                 'flag': 'yellow',
                 'message': 'Operating cash flow far exceeds reported profit, signaling very strong cash generation quality. However free cash flow is negative — capital expenditure is entirely consuming and exceeding the operating cash surplus. Investigate whether this capex represents a strategic growth cycle or a structural cash drain.'
+            })
+
+        # TENSION 5: Healthy operations but strangled by debt financing costs
+        if (eq_flag in ['green', 'blue']) and ocf_ic_flag == 'red':
+            results.append({
+                'flag': 'red',
+                'message': 'Core operations generate healthy cash flow relative to earnings, but the business is structurally over-leveraged. Operating cash flow is insufficient to comfortably cover interest obligations. The company is trapped in a debt cycle where daily cash generation is entirely swallowed up by financiers.'
             })
 
         return results if results else None
@@ -1803,3 +1855,188 @@ class Analysis(Company):
             })
 
         return results if results else None
+
+    def cross_check_valuation(self, year, quarter):
+
+        pe = self.evaluate('price_to_earnings', year, quarter)
+        pb = self.evaluate('price_to_book', year, quarter)
+        ps = self.evaluate('price_to_sales', year, quarter)
+        pfcf = self.evaluate('p_to_fcf', year, quarter)
+        ev_ebit = self.evaluate('ev_to_ebit', year, quarter)
+        ev_s = self.evaluate('ev_to_sales', year, quarter)
+        ev_fcf = self.evaluate('ev_to_fcf', year, quarter)
+        dy = self.evaluate('dividend_yield', year, quarter)
+        dpr = self.evaluate('dividend_payout_ratio', year, quarter)
+
+        pe_flag = pe['flag'] if pe else None
+        pb_flag = pb['flag'] if pb else None
+        ps_flag = ps['flag'] if ps else None
+        pfcf_flag = pfcf['flag'] if pfcf else None
+        ev_ebit_flag = ev_ebit['flag'] if ev_ebit else None
+        ev_s_flag = ev_s['flag'] if ev_s else None
+        ev_fcf_flag = ev_fcf['flag'] if ev_fcf else None
+        dy_flag = dy['flag'] if dy else None
+        dpr_flag = dpr['flag'] if dpr else None
+
+        results = []
+
+        # TENSION 1: Cheap on earnings but expensive when debt is included
+        if pe_flag == 'green' and ev_ebit_flag == 'red':
+            results.append({
+                'flag': 'yellow',
+                'message': 'The stock appears inexpensive on a price-to-earnings basis but trades at an elevated enterprise value relative to operating income. The divergence indicates significant debt on the balance sheet is obscuring the true cost of acquiring the business. The earnings multiple alone understates the valuation risk.'
+            })
+
+        # TENSION 2: Overvalued + distress yield + unsustainable payout
+        if pe_flag == 'red' and dy_flag == 'red' and dpr_flag == 'red':
+            results.append({
+                'flag': 'red',
+                'message': 'The stock is trading at an elevated earnings multiple while dividend yield has reached distress levels and the payout ratio is unsustainable. The company is simultaneously overpriced and over-distributing earnings relative to what it generates. This combination reflects deteriorating financial discipline and materially elevated risk of a dividend reduction.'
+            })
+
+        # TENSION 3: Distress yield confirmed by unsustainable payout
+        if dy_flag == 'red' and dpr_flag == 'red':
+            results.append({
+                'flag': 'red',
+                'message': 'Dividend yield is at a level that signals market concern, and the payout ratio confirms the dividend is not covered by earnings at a sustainable level. The company is distributing more than it can afford to maintain. A dividend reduction is likely unless earnings recover materially.'
+            })
+
+        # TENSION 4: Genuinely attractive — cheap and sustainable dividend
+        if pe_flag == 'green' and dy_flag == 'green' and dpr_flag == 'green':
+            results.append({
+                'flag': 'green',
+                'message': 'The stock trades at a low earnings multiple while maintaining a sustainable dividend yield backed by a healthy payout ratio. Earnings are not fully distributed, leaving capacity for reinvestment. This combination represents a disciplined capital allocation profile at an undemanding valuation.'
+            })
+
+        # TENSION 5: Cheap on accounting earnings but expensive on cash flow
+        if pe_flag == 'green' and pfcf_flag == 'red':
+            results.append({
+                'flag': 'yellow',
+                'message': 'The stock is inexpensive relative to reported earnings but expensive relative to free cash flow. Reported profit is not converting into cash at a comparable rate, which suggests earnings quality is weak. The low price-to-earnings multiple may be misleading if cash generation does not improve.'
+            })
+
+        # TENSION 6: Price multiples cheap but EV multiples expensive — debt distortion
+        if all(f == 'green' for f in [pe_flag, ps_flag, pb_flag] if f is not None) and \
+        all(f == 'red' for f in [ev_ebit_flag, ev_s_flag, ev_fcf_flag] if f is not None):
+            results.append({
+                'flag': 'yellow',
+                'message': 'All price-based multiples indicate the stock is inexpensive, but all enterprise value multiples signal overvaluation. The divergence is explained by a heavy debt load that inflates enterprise value without affecting the share price directly. An acquirer of this business would pay a materially higher price than the equity market implies.'
+            })
+
+        return results if results else None
+
+    def cross_check_all(self, year, quarter):
+
+        # ── SINGLE CATEGORY CROSS-CHECKS ──────────────────────────────────────
+        single_category = {
+            'liquidity' : self.cross_check_liquidity(year, quarter),
+            'solvency' : self.cross_check_solvency(year, quarter),
+            'efficiency' : self.cross_check_efficiency(year, quarter),
+            'cashflow' : self.cross_check_cashflow(year, quarter),
+            'returns' : self.cross_check_returns(year, quarter),
+            'valuation' : self.cross_check_valuation(year, quarter),
+        }
+
+        # ── CROSS CATEGORY TENSIONS ───────────────────────────────────────────
+        current = self.evaluate('current_ratio', year, quarter)
+        cash = self.evaluate('cash_ratio', year, quarter)
+        inv_days = self.evaluate('inventory_days', year, quarter)
+        dso = self.evaluate('days_sales_outstanding', year, quarter)
+        de = self.evaluate('debt_to_equity', year, quarter)
+        npm = self.evaluate('net_profit_margin', year, quarter)
+        opm = self.evaluate('operating_profit_margin', year, quarter)
+        em = self.evaluate('equity_multiplier', year, quarter)
+        roe = self.evaluate('ROE', year, quarter)
+        eq = self.evaluate('earnings_quality_ratio', year, quarter)
+        pe = self.evaluate('price_to_earnings', year, quarter)
+
+        current_flag = current['flag'] if current else None
+        cash_flag = cash['flag'] if cash else None
+        inv_flag = inv_days['flag'] if inv_days else None
+        dso_flag = dso['flag'] if dso else None
+        de_flag = de['flag'] if de else None
+        npm_flag = npm['flag'] if npm else None
+        opm_flag = opm['flag'] if opm else None
+        em_flag = em['flag'] if em else None
+        roe_flag = roe['flag'] if roe else None
+        eq_flag = eq['flag'] if eq else None
+        pe_flag = pe['flag'] if pe else None
+
+        cross_category = []
+
+        # TENSION 1: Liquidity × Efficiency
+        # Current ratio healthy but built on unsold stock not real cash
+        if current_flag == 'green' and inv_flag == 'red':
+            cross_category.append({
+                'categories': ['liquidity', 'efficiency'],
+                'flag': 'yellow',
+                'message': 'Current ratio appears healthy but inventory days are critically high. Short-term liquidity is supported by unsold stock rather than cash or receivables. If inventory cannot be converted to sales, the liquidity position will deteriorate rapidly.'
+            })
+
+        # TENSION 2: Liquidity × Efficiency
+        # Cash thin and collections slow simultaneously
+        if cash_flag == 'red' and dso_flag == 'red':
+            cross_category.append({
+                'categories': ['liquidity', 'efficiency'],
+                'flag': 'red',
+                'message': 'Cash reserves are critically low and receivables collection is severely delayed simultaneously. The company has neither adequate cash on hand nor the ability to convert outstanding invoices into cash quickly. This is a acute short-term liquidity stress signal.'
+            })
+
+        # TENSION 3: Solvency × Profitability
+        # High leverage and collapsing margins — debt cannot be serviced
+        if de_flag == 'red' and npm_flag == 'red':
+            cross_category.append({
+                'categories': ['solvency', 'profitability'],
+                'flag': 'red',
+                'message': 'Debt-to-equity is at a distress level while net profit margins are simultaneously weak. The company carries a heavy debt burden but lacks the profitability to generate sufficient earnings to service it. This combination materially elevates insolvency risk.'
+            })
+
+        # TENSION 4: Solvency × Profitability
+        # Stretched structure but healthy operations — financing not operations is the problem
+        if de_flag == 'red' and opm_flag == 'green':
+            cross_category.append({
+                'categories': ['solvency', 'profitability'],
+                'flag': 'yellow',
+                'message': 'Debt-to-equity signals an overleveraged capital structure, but operating profit margin is strong. The core business generates healthy returns from operations — the solvency risk originates from financing decisions, not operational weakness. Deleveraging would materially improve the risk profile.'
+            })
+
+        # TENSION 5: Solvency × Return
+        # Leverage manufacturing shareholder returns not genuine performance
+        if em_flag == 'red' and roe_flag == 'green':
+            cross_category.append({
+                'categories': ['solvency', 'returns'],
+                'flag': 'yellow',
+                'message': 'Equity multiplier indicates the company is highly leveraged, yet return on equity appears strong. The ROE is being amplified by financial leverage rather than genuine operational performance. If debt costs rise or earnings compress, shareholder returns will deteriorate sharply.'
+            })
+
+        # TENSION 6: Efficiency × Cash flow
+        # Slow collections and profit not backed by cash — working capital distorting earnings
+        if dso_flag == 'red' and eq_flag == 'red':
+            cross_category.append({
+                'categories': ['efficiency', 'cashflow'],
+                'flag': 'red',
+                'message': 'Receivables collection is severely delayed and operating cash flow does not support reported profit simultaneously. Slow collections are preventing earnings from converting into cash, which means reported profitability overstates the true financial position. Working capital management is the primary source of earnings distortion.'
+            })
+
+        # TENSION 7: Valuation × Profitability
+        # Cheap multiple but margins collapsing — value trap not opportunity
+        if pe_flag == 'green' and npm_flag == 'red':
+            cross_category.append({
+                'categories': ['valuation', 'profitability'],
+                'flag': 'yellow',
+                'message': 'The stock trades at a low price-to-earnings multiple, but net profit margins are in distress. The apparent cheapness of the valuation reflects deteriorating profitability rather than genuine undervaluation. Unless margins recover, earnings will continue to decline and the low multiple will prove misleading.'
+            })
+
+        # TENSION 8: Valuation × Return
+        # Cheap on earnings but returns on equity are poor — cheap for a reason
+        if pe_flag == 'green' and roe_flag == 'red':
+            cross_category.append({
+                'categories': ['valuation', 'returns'],
+                'flag': 'yellow',
+                'message': 'The stock appears inexpensive relative to reported earnings, but return on equity is poor. The company is not generating adequate returns on shareholder capital, which justifies the low market multiple. The valuation discount reflects structural underperformance rather than a mispricing opportunity.'
+            })
+
+        return {
+            'single_category': single_category,
+            'cross_category' : cross_category if cross_category else None
+        }

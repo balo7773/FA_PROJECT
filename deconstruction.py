@@ -20,28 +20,28 @@ class Ratio_Components(Company):
         "aliases": ["ROA"],
     },
 
-    "Net_Profit_Margin" : {
+    "net_profit_margin" : {
         "components": {'1' : ["tax_burden", "interest_burden", "operating_profit_margin"]},
         "type": {'1' : ["multiplicative"]},
         "formula": {'1' : "tax_burden * interest_burden * operating_profit_margin"},
         "aliases": ["net_profit_margin"],
     },
 
-    "Price_to_Earnings" : {
+    "price_to_earnings" : {
         "components": {'1' : ["price_to_book", "return_on_equity"], '2': ["price_to_sales", "net_profit_margin"]},
         "type": {'1' : ["fraction"], '2': ["fraction"]},
         "formula": {'1' : "price_to_book / return_on_equity", '2': "price_to_sales / net_profit_margin"},
         "aliases": ["price_to_earnings"],
     },
 
-    "Price_to_Sales" : {
+    "price_to_sales" : {
         "components": {'1' : ["price_to_earnings", "net_profit_margin"]},
         "type": {'1' : ["multiplicative"]},
         "formula": {'1' : "price_to_earnings * net_profit_margin"},
         "aliases": ["price_to_sales"],
     },
 
-    "Price_to_Book" : {
+    "price_to_book" : {
         "components": {'1' : ["price_to_earnings", "return_on_equity"]},
         "type": {'1' : ["multiplicative"]},
         "formula": {'1' : "price_to_earnings * return_on_equity"},

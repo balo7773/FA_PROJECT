@@ -24,31 +24,33 @@ class Company:
         self.output = dict()
 
     def add_year_data(self, year: int, finance_input: dict):
-        """
-        Adds a dictionary of financial data for a single period (annual or quarterly).
+        if year not in self.financial_inputs:
+            self.financial_inputs[year] = {
+                'FY': {
+                    'income_statement': {},
+                    'balance_sheet': {},
+                    'cash_flow': {},
+                    'metrics': {}
+                },
+                'Q1': {'income_statement': {}, 'balance_sheet': {}, 'cash_flow': {}, 'metrics': {}},
+                'Q2': {'income_statement': {}, 'balance_sheet': {}, 'cash_flow': {}, 'metrics': {}},
+                'Q3': {'income_statement': {}, 'balance_sheet': {}, 'cash_flow': {}, 'metrics': {}},
+                'Q4': {'income_statement': {}, 'balance_sheet': {}, 'cash_flow': {}, 'metrics': {}},
+                'no_of_quarters': 0
+            }
+            if 'no_of_fy' not in self.financial_inputs:
+                self.financial_inputs['no_of_fy'] = 0
 
-        This method validates the input based on the company's period_type and ensures
-        that the period has not already been added. It adds a '_period' key to the
-        dictionary for internal use.
-
-        Args:
-            year (int): The financial year.
-            finance_input (dict): A dictionary containing financial parameters for one period.
-
-        Raises:
-            ValueError: If required keys are missing or if the period is a duplicate.
-        """
-        
-        self.financial_inputs[year]["FY"].update(finance_input)
+        self.financial_inputs[year]['FY'].update(finance_input)
         self.financial_inputs['no_of_fy'] += 1
         self.no_of_years += 1
 
+
     def add_quarter_data(self, year: int, quarter: int, financial_input: dict):
-        if year in self.financial_inputs.keys():
-            self.financial_inputs[year]["Q" + str(quarter)].update(financial_input)
-            self.financial_inputs[year]['no_of_quarters'] += 1
-        else:
-            raise ValueError("No available data for financial year")
+        if year not in self.financial_inputs:
+            raise ValueError("No available data for financial year — call add_year_data first.")
+        self.financial_inputs[year]['Q' + str(quarter)].update(financial_input)
+        self.financial_inputs[year]['no_of_quarters'] += 1
         
     def show_params(self):
         """Returns the list of raw financial data dictionaries."""
@@ -92,19 +94,19 @@ class Company:
                 # For now, we'll just print a warning and skip.
                 print(f"Warning: Duplicate or missing period found. Skipping entry: {financial_input}")
     
-    def net_profit_margin(self):
+    def net_profit_margin(self, year, quarter):
         """Calculates Net Profit Margin for all fiscal years."""
         self.calculate_metrics('net_profit_margin', year, quarter,
                                       lambda fi: ((int(fi.get('net_profit', 0)) / int(fi.get('revenue', 1))) * 100)
         )
     
-    def opr_profit_margin(self):
+    def opr_profit_margin(self, year, quarter):
         """Calculates Operating Profit Margin for all fiscal years."""
         self.calculate_metrics('operating_profit_margin', year, quarter,
                                       lambda fi: ((int(fi.get('operating_profit', 0)) / int(fi.get('revenue', 1))) * 100)
         )
     
-    def gross_profit_margin(self):
+    def gross_profit_margin(self, year, quarter):
         """Calculates Gross Profit Margin for all fiscal years and stores Gross Profit."""
         # Helper to calculate and store gross profit
         def _calc_gp_and_margin(fi):
@@ -127,157 +129,157 @@ class Company:
         self.calculate_metrics('gross_profit_margin', year, quarter, _calc_gp_and_margin)
     
     
-    def tax_burden(self):
+    def tax_burden(self, year, quarter):
         """Calculates Tax Burden for all fiscal years."""
         self.calculate_metrics('tax_burden', year, quarter,
                                       lambda fi: (int(fi.get('net_profit')) / (int(fi.get('profit_bfor_tax', 0))))
         )
 
-    def interest_burden(self):
+    def interest_burden(self, year, quarter):
         """Calculates Interest Burden (EBT / EBIT)."""
         self.calculate_metrics('interest_burden', year, quarter,
                                       lambda fi: int(fi.get('profit_bfor_tax', 0)) / int(fi.get('operating_profit', 1))
         )
     
-    def nopat_margin(self):
+    def nopat_margin(self, year, quarter):
         """Calculates Net Operating Income Margin for all fiscal years."""
         self.calculate_metrics('nopat_margin', year, quarter,
                                 lambda fi: ((int(fi.get('operating_profit', 0)) * (1 - (int(fi.get('tax_expense', 0)) / int(fi.get('profit_bfor_tax', 1))))) / int(fi.get('revenue', 1))) * 100
         )
 
-    def return_on_equity(self):
+    def return_on_equity(self, year, quarter):
         """Calculates Return on Equity (ROE) for all fiscal years."""
-        self.calculate_metrics('ROE',
+        self.calculate_metrics('ROE', year, quarter,
                                       lambda  fi: (int(fi.get('net_profit', 0)) / int(fi.get('book_value', 1))) * 100
         )
     
-    def equity_multiplier(self):
+    def equity_multiplier(self, year, quarter):
         """Calculates Equity Multiplier (Assets / Equity)."""
         self.calculate_metrics('equity_multiplier', year, quarter,
                                       lambda fi: int(fi.get('asset', 0)) / int(fi.get('book_value', 1))
         )
 
-    def return_on_asset(self):
+    def return_on_asset(self, year, quarter):
         """Calculates Return on Assets (ROA) for all fiscal years."""
         self.calculate_metrics('ROA', year, quarter,
                                       lambda fi: (int(fi.get('net_profit', 0)) / int(fi.get('asset', 1))) * 100
         )
 
-    def return_on_capital_employed(self):
+    def return_on_capital_employed(self, year, quarter):
         """Calculates Return on Capital Employed (ROCE) for all fiscal years."""
         self.calculate_metrics('ROCE', year, quarter,
                                       lambda fi: (int(fi.get('operating_income', 0)) / (int(fi.get('asset', 1)) - int(fi.get('current_liabilities', 0)))) * 100
         )
     
-    def return_on_invested_capital(self):
+    def return_on_invested_capital(self, year, quarter):
         """Calculates Return on Investment (ROI) for all fiscal years."""
         self.calculate_metrics('ROIC', year, quarter,
                                       lambda fi: ((int(fi.get('operating_income', 0)) * (1 - (int(fi.get('tax_expense', 0)) / int(fi.get('profit_bfor_tax', 1))))) / (int(fi.get('equity', 1)) + int(fi.get('short_term_debt', 0)) + int(fi.get('long_term_debt', 0)) - int(fi.get('cash_and_equivalent', 0))) * 100)
         )
-    def debt_to_equity(self):
+    def debt_to_equity(self, year, quarter):
         """Calculates Debt to Equity ratio for all fiscal years."""
         self.calculate_metrics('debt_to_equity', year, quarter,
                                       lambda fi: (int(fi.get('short_term_debt', 0)) + int(fi.get('long_term_debt', 0)))  / int(fi.get('book_value', 1))
         )
     
-    def equity_ratio(self):
+    def equity_ratio(self, year, quarter):
         """Calculates the Equity Ratio for all fiscal years."""
         self.calculate_metrics('equity_ratio', year, quarter,
                                       lambda fi: int(fi.get('book_value', 0)) / int(fi.get('asset', 1))
         )
     
-    def debt_ratio(self):
+    def debt_ratio(self, year, quarter):
         """Calculates the Debt to Asset Ratio for all fiscal years."""
         self.calculate_metrics('debt_to_asset', year, quarter,
                                       lambda fi: (int(fi.get('short_term_debt', 0)) + int(fi.get('long_term_debt', 0))) / int(fi.get('asset', 1))
         )
     
-    def asset_turnover_ratio(self):
+    def asset_turnover_ratio(self, year, quarter):
         """Calculates the Asset Turnover Ratio for all fiscal years."""
         self.calculate_metrics('asset_turnover', year, quarter,
                                       lambda fi: int(fi.get('revenue', 0)) / int(fi.get('asset', 1))
         )
     
-    def capital_turnover_ratio(self):
+    def capital_turnover_ratio(self, year, quarter):
         """Calculates the Capital Turnover Ratio for all fiscal years."""
         self.calculate_metrics('capital_turnover', year, quarter,
                                       lambda fi: int(fi.get('revenue', 0)) / (int(fi.get('asset', 1)) - int(fi.get('current_liabilities', 0)))
         )
     
-    def current_ratio(self):
+    def current_ratio(self, year, quarter):
         """Calculates the Current Ratio for all fiscal years."""
         self.calculate_metrics('current_ratio', year, quarter,
                                       lambda fi: int(fi.get('current_asset', 0)) / int(fi.get('current_liabilities', 1))
         )
     
-    def quick_ratio(self):
+    def quick_ratio(self, year, quarter):
         """Calculates the Quick Ratio (Acid-Test Ratio) for all fiscal years."""
         self.calculate_metrics('quick_ratio', year, quarter,
                                       lambda fi: (int(fi.get('cash_and_equivalent', 0)) + int(fi.get('trade_recv', 0)) 
                                                   + int(fi.get('mktble_securities', 0)) )  / int(fi.get('current_liabilities', 1))
         )
     
-    def cash_ratio(self):
+    def cash_ratio(self, year, quarter):
         """Calculates the Cash Ratio for all fiscal years."""
         self.calculate_metrics('cash_ratio', year, quarter,
                                       lambda fi: int(fi.get('cash_and_equivalent', 0))  / int(fi.get('current_liabilities', 1))
         )
     
-    def earnings_quality_ratio(self):
+    def earnings_quality_ratio(self, year, quarter):
         """Calculates the Earnings Quality Ratio for all fiscal years."""
         self.calculate_metrics('earnings_quality_ratio', year, quarter,
                                       lambda fi: int(fi.get('cash_from_opr', 0))  / int(fi.get('net_profit', 1))
         )
     
-    def cf_interest_coverage_ratio(self):
+    def cf_interest_coverage_ratio(self, year, quarter):
         """Calculates the Cash Flow Interest Coverage Ratio for all fiscal years."""
         self.calculate_metrics('cash_flow_interest_coverage_ratio', year, quarter,
                                       lambda fi: int(fi.get('cash_from_opr', 0))  / int(fi.get('finance_cost', 1))
         )
 
-    def ocf_to_capex_ratio(self):
+    def ocf_to_capex_ratio(self, year, quarter):
         """Calculates the Operating Cash Flow to CAPEX Ratio for all fiscal years."""
         self.calculate_metrics('ocf_to_capex', year, quarter,
                                       lambda fi: int(fi.get('cash_from_opr', 0))  / int(fi.get('capex', 1))
         )
     
-    def operating_cf_ratio(self):
+    def operating_cf_ratio(self, year, quarter):
         """Calculates the Operating Cash Flow Ratio for all fiscal years."""
         self.calculate_metrics('operating_cash_flow_ratio', year, quarter,
                                       lambda fi: int(fi.get('cash_from_opr', 0))  / int(fi.get('current_liabilities', 1))
         )
     
-    def bvps(self):
+    def bvps(self, year, quarter):
         """Calculates the Book Value Per Share (BVPS) for all fiscal years."""
         self.calculate_metrics('book_value_per_share', year, quarter,
                                       lambda fi: int(fi.get('book_value', 0))  / int(fi.get('outstanding_shares', 1))
         )
     
-    def earning_yield(self):
+    def earning_yield(self, year, quarter):
         """Calculates the Earnings Yield for all fiscal years."""
         self.calculate_metrics('earnings_yield', year, quarter,
                                       lambda fi: ( int(fi.get('net_profit', 1)) / int(fi.get('market_cap', 1))) * 100
         )
     
-    def price_to_earnings(self):
+    def price_to_earnings(self, year, quarter):
         """Calculates the Price to Earnings (P/E) Ratio for all fiscal years."""
         self.calculate_metrics('price_to_earnings', year, quarter,
                                       lambda fi: int(fi.get('market_cap', 0))  / ( int(fi.get('net_profit', 1)) / int(fi.get('outstanding_shares', 1)) )
         )
     
-    def price_to_book(self):
+    def price_to_book(self, year, quarter):
         """Calculates the Price to Book (P/B) Ratio for all fiscal years."""
         self.calculate_metrics('price_to_book', year, quarter,
                                       lambda fi: int(fi.get('market_cap', 0))  / int(fi.get('book_value', 1))
         )
     
-    def price_to_sales(self):
+    def price_to_sales(self, year, quarter):
         """Calculates the Price to Sales (P/S) Ratio for all fiscal years."""
         self.calculate_metrics('price_to_sales', year, quarter,
                                       lambda fi: int(fi.get('market_cap', 0))  / int(fi.get('revenue', 1))
         )
     
-    def price_to_fcf(self):
+    def price_to_fcf(self, year, quarter):
         """Calculates the Price to Free Cash Flow (P/FCF) Ratio for all fiscal years."""
         self.calculate_metrics('price_to_fcf', year, quarter,
                                       lambda fi: int(fi.get('market_cap', 0)) / (int(fi.get('cash_from_opr', 1)) - int(fi.get('capex', 0)))
@@ -290,30 +292,30 @@ class Company:
                 + int(fi.get('long_term_debt', 0))
                 - int(fi.get('cash_and_equivalent', 0)))
     
-    def entity_value(self):
+    def entity_value(self, year, quarter):
         """Calculates Enterprise Value (EV) for all years."""
         self.calculate_metrics('EV', year, quarter, self._calculate_ev)
     
 
-    def ev_to_operating_income(self):
+    def ev_to_operating_income(self, year, quarter):
         """Calculates the EV to Operating Income (EBIT) ratio for all years."""
         self.calculate_metrics(
             'ev_to_ebit', year, quarter,
             lambda fi: self._calculate_ev(fi) / int(fi.get('operating_income', 1))
         )
     
-    def ev_to_sales(self):
+    def ev_to_sales(self, year, quarter):
         """Calculates the EV to Sales ratio for all years."""
         self.calculate_metrics(
             'ev_to_sales', year, quarter,
             lambda fi: self._calculate_ev(fi) / int(fi.get('revenue', 1))
         )
     
-    def ebitda_margin(self):
-        """Calculates EBITDA Margin."""
-        self.calculate_metrics('ebitda_margin', year, quarter,
-            lambda fi: (int(fi.get('EBITDA', 0)) if 'EBITDA' in fi else (int(fi.get('operating_income', 0)) + int(fi.get('depreciation', 0)))) / int(fi.get('revenue', 1))
-        )
+    #def ebitda_margin(self):
+    #    """Calculates EBITDA Margin."""
+    #    self.calculate_metrics('ebitda_margin', year, quarter,
+    #        lambda fi: (int(fi.get('EBITDA', 0)) if 'EBITDA' in fi else (int(fi.get('operating_income', 0)) + int(fi.get('depreciation', 0)))) / int(fi.get('revenue', 1))
+    #    )
     
     def free_cash_flow(self, year: int, quarter: str):
         """
@@ -432,7 +434,6 @@ class Company:
             )
         )
 
-
     def revenue_per_share(self, year: int, quarter: str):
         """Calculates Revenue Per Share = Revenue / Outstanding Shares."""
         self.calculate_metrics('revenue_per_share', year, quarter,
@@ -525,6 +526,63 @@ class Company:
         ccc = recv_days + inv_days - pay_days
         self.output.setdefault(year, {}).setdefault(quarter, {})['CCC'] = round(ccc, 2)
 
+    def working_capital_to_assets(self, year: int, quarter: str):
+        """
+        Calculates Working Capital to Assets = (Current Assets - Current Liabilities) / Total Assets.
+        Measures the proportion of total assets funded by net short-term capital.
+        Can be negative if current liabilities exceed current assets.
+        """
+        self.calculate_metrics('working_capital_to_assets', year, quarter,
+            lambda fi: (
+                int(fi.get('current_asset', 0)) -
+                int(fi.get('current_liabilities', 0))
+            ) / int(fi.get('asset', 1))
+        )
+
+    def cash_flow_to_debt(self, year: int, quarter: str):
+        """
+        Calculates Cash Flow to Debt = Operating Cash Flow / Total Debt.
+        Measures how much of total debt could be repaid from a single year
+        of operating cash flow. A higher ratio indicates stronger debt
+        repayment capacity.
+        """
+        self.calculate_metrics('cash_flow_to_debt', year, quarter,
+            lambda fi: (
+                int(fi.get('cash_from_opr', 0)) /
+                (int(fi.get('short_term_debt', 0)) +
+                int(fi.get('long_term_debt', 0)))
+            )
+        )
+
+
+    def dividend_payout_ratio(self, year: int, quarter: str):
+        """
+        Calculates Dividend Payout Ratio = Dividends Paid / Net Profit.
+        Measures the proportion of earnings distributed to shareholders
+        as dividends. Values above 1.0 indicate the company pays more
+        in dividends than it earns.
+        """
+        self.calculate_metrics('dividend_payout_ratio', year, quarter,
+            lambda fi: (
+                int(fi.get('dividends_paid', 0)) /
+                int(fi.get('net_profit', 1))
+            )
+        )
+
+
+    def dividend_yield(self, year: int, quarter: str):
+        """
+        Calculates Dividend Yield = Dividends Paid / Market Cap * 100.
+        Derives yield from total dividends and market capitalisation,
+        avoiding the need to store share price as a separate input.
+        Expressed as a percentage.
+        """
+        self.calculate_metrics('dividend_yield', year, quarter,
+            lambda fi: (
+                int(fi.get('dividends_paid', 0)) /
+                int(fi.get('market_cap', 1))
+            ) * 100
+        )
     # ──────────────────────────────────────────────────────────────────────────
     # def ebitda_margin(self): ...
     # def ev_to_ebitda(self): ...
@@ -567,26 +625,33 @@ class Company:
             raise ValueError("Start year must be less than end year for CAGR calculation.")
 
     def inventory_turnover_ratio(self, year: int, quarter: str, _type: str):
-        """Calculates inventory turnover for all years where prior year data is available."""
-        # Create a dictionary for quick year-based lookups
         if _type == 'year':
-            cogs = int(self.financial_inputs[year]['FY']['balance_sheet']['cogs'])
-            previous_inventory = int(self.financial_inputs[year - 1]['FY']['balance_sheet'].get('inventory', 0))
-            current_inventory = int(self.financial_inputs[year]['FY']['balance_sheet'].get('inventory', 0))
+            if quarter != 'FY':
+                raise ValueError(
+                    "inventory_turnover_ratio with _type='year' requires quarter='FY'. "
+                    "Use _type='TTM' for quarterly calculations."
+                )
+            
+            period = self.financial_inputs[year][quarter]
+            cogs = int(period['balance_sheet'].get('cogs', 0))
+
+            previous_inventory = int(
+                self.financial_inputs[year - 1][quarter]['balance_sheet'].get('inventory', 0)
+            )
+            current_inventory = int(period['balance_sheet'].get('inventory', 0))
 
             avg_inventory = 0.5 * (current_inventory + previous_inventory)
             if avg_inventory != 0:
                 turnover = cogs / avg_inventory
                 answer = round(turnover, 2)
-                self.financial_inputs[year]['FY']['metrics']['inventory_turnover_ratio'] = answer
-                self.output[year]['FY']['metrics']['inventory_turnover_ratio'] = answer
+                self.financial_inputs[year][quarter]['metrics']['inventory_turnover_ratio'] = answer
+                self.output.setdefault(year, {}).setdefault(quarter, {})['inventory_turnover_ratio'] = answer
             else:
-                answer = None  # Avoid division by zero; set to None or handle as needed
+                self.financial_inputs[year][quarter]['metrics']['inventory_turnover_ratio'] = None
+                self.output.setdefault(year, {}).setdefault(quarter, {})['inventory_turnover_ratio'] = None
 
         elif _type == 'TTM':
-            # Sum of 4 quarters spanning your TTM window
             quarter_to_check = int(quarter[-1])
-            # Sum of 4 quarters spanning your TTM window
             ttm_cogs = sum(
                 int(self.financial_inputs[year]['Q' + str(q)]['balance_sheet'].get('cogs', 0))
                 for q in range(1, quarter_to_check + 1)
@@ -595,67 +660,76 @@ class Company:
                 for q in range(quarter_to_check + 1, 5)
             )
 
-            reported_current_quarters_inventory = list()
-            for q in range(quarter_to_check, 0, -1):
-                reported_current_quarters_inventory.append(int(self.financial_inputs[year]['Q' + str(q)]['balance_sheet'].get('inventory', 0)))
-        
-            reported_previous_quarters_inventory = list()
-            for q in range(4, quarter_to_check - 1, -1):
-                reported_previous_quarters_inventory.append(int(self.financial_inputs[year - 1]['Q' + str(q)]['balance_sheet'].get('inventory', 0)))
+            reported_current_quarters_inventory = [
+                int(self.financial_inputs[year]['Q' + str(q)]['balance_sheet'].get('inventory', 0))
+                for q in range(quarter_to_check, 0, -1)
+            ]
+            reported_previous_quarters_inventory = [
+                int(self.financial_inputs[year - 1]['Q' + str(q)]['balance_sheet'].get('inventory', 0))
+                for q in range(4, quarter_to_check - 1, -1)
+            ]
 
-            TTM_avg_inventory = round(float((sum(reported_current_quarters_inventory) + sum(reported_previous_quarters_inventory)) / 5), 2)
-            # Avoid division by zero if average inventory is zero
+            TTM_avg_inventory = round(
+                float((sum(reported_current_quarters_inventory) +
+                    sum(reported_previous_quarters_inventory)) / 5), 2
+            )
+
             if TTM_avg_inventory != 0:
                 turnover = ttm_cogs / TTM_avg_inventory
                 answer = round(turnover, 2)
                 self.financial_inputs[year][quarter]['metrics']['inventory_turnover_ratio_TTM'] = answer
-                self.output[year][quarter]['metrics']['inventory_turnover_ratio_TTM'] = answer
+                self.output.setdefault(year, {}).setdefault(quarter, {})['inventory_turnover_ratio_TTM'] = answer
             else:
-                answer = None  # Avoid division by zero; set to None or handle as needed
+                self.financial_inputs[year][quarter]['metrics']['inventory_turnover_ratio_TTM'] = None
+                self.output.setdefault(year, {}).setdefault(quarter, {})['inventory_turnover_ratio_TTM'] = None
 
     def inventory_days(self, year: int, quarter: str, _type: str):
-        """Calculates inventory days for all years where inventory turnover is available."""
         if _type == 'year':
-            turnover = int(self.financial_inputs[year]['FY']['metrics'].get('inventory_turnover_ratio', None))
-            if turnover is not None and turnover != 0:
-                days = 365 / turnover
-                answer = round(days, 2)
-                self.financial_inputs[year]['FY']['metrics']['inventory_days'] = answer
-                self.output[year]['FY']['metrics']['inventory_days'] = answer
-            else:
-                answer = None  # Avoid division by zero; set to None or handle as needed
+            turnover = self.output.get(year, {}).get(quarter, {}).get('inventory_turnover_ratio')
+            if turnover is None or turnover == 0:
+                self.financial_inputs[year][quarter]['metrics']['inventory_days'] = None
+                self.output.setdefault(year, {}).setdefault(quarter, {})['inventory_days'] = None
+                return
+            days = round(365 / turnover, 2)
+            self.financial_inputs[year][quarter]['metrics']['inventory_days'] = days
+            self.output.setdefault(year, {}).setdefault(quarter, {})['inventory_days'] = days
 
         elif _type == 'TTM':
-            turnover = int(self.financial_inputs[year][quarter]['metrics'].get('inventory_turnover_ratio_TTM', None))
-            if turnover is not None and turnover != 0:
-                days = 365 / turnover
-                answer = round(days, 2)
-                self.financial_inputs[year][quarter]['metrics']['inventory_days_TTM'] = answer
-                self.output[year][quarter]['metrics']['inventory_days_TTM'] = answer
-            else:
-                answer = None  # Avoid division by zero; set to None or handle as needed
+            turnover = self.output.get(year, {}).get(quarter, {}).get('inventory_turnover_ratio_TTM')
+            if turnover is None or turnover == 0:
+                self.financial_inputs[year][quarter]['metrics']['inventory_days_TTM'] = None
+                self.output.setdefault(year, {}).setdefault(quarter, {})['inventory_days_TTM'] = None
+                return
+            days = round(365 / turnover, 2)
+            self.financial_inputs[year][quarter]['metrics']['inventory_days_TTM'] = days
+            self.output.setdefault(year, {}).setdefault(quarter, {})['inventory_days_TTM'] = days
 
     def calculate_qoq_growth(self, base_year, base_quarter, compare_year, compare_quarter, metric_name):
         """
         Calculates the Quarter-on-Quarter (QoQ) growth for raw inputs and calculated metrics.
         """
-        # Helper function to safely calculate growth percentage
-        prev_val = int(self.financial_inputs[base_year][base_quarter].get(metric_name, None))
-        current_val = int(self.financial_inputs[compare_year][compare_quarter].get(metric_name, None))
+        growth = None
+
+        prev_val = self.financial_inputs[base_year][base_quarter].get(metric_name)
+        current_val = self.financial_inputs[compare_year][compare_quarter].get(metric_name)
+
         if prev_val is None or current_val is None:
-            prev_val = int(self.output.get(base_year, {}).get(base_quarter, {}).get(metric_name, None))
-            current_val = int(self.output.get(compare_year, {}).get(compare_quarter, {}).get(metric_name, None))
-        else:
-            # Avoid division by zero
+            prev_val = self.output.get(base_year, {}).get(base_quarter, {}).get(metric_name)
+            current_val = self.output.get(compare_year, {}).get(compare_quarter, {}).get(metric_name)
+
+        if prev_val is None or current_val is None:
+            return None
+
+        try:
+            prev_val = int(prev_val)
+            current_val = int(current_val)
             if prev_val == 0:
                 growth = None
             else:
-                try:
-                    growth = ((current_val - prev_val) / abs(prev_val)) * 100
-                    growth = round(growth, 2)
-    
-                except (TypeError, ZeroDivisionError):
-                    growth = None
+                growth = ((current_val - prev_val) / abs(prev_val)) * 100
+                growth = round(growth, 2)
+        except (TypeError, ZeroDivisionError):
+            growth = None
 
         return growth
     
@@ -667,24 +741,113 @@ class Company:
         through all years, calculating the percentage change from the prior year for each
         numerical data point and stores it back into the `self.output` dictionary.
         """
-        prev_val = int(self.financial_inputs[base_year]['FY'].get(metric_name, None))
-        current_val = int(self.financial_inputs[compare_year]['FY'].get(metric_name, None))
+        growth = None
+
+        prev_val = self.financial_inputs[base_year]['FY'].get(metric_name)
+        current_val = self.financial_inputs[compare_year]['FY'].get(metric_name)
+
         if prev_val is None or current_val is None:
-            prev_val = int(self.output.get(base_year, {}).get('FY', {}).get(metric_name, None))
-            current_val = int(self.output.get(compare_year, {}).get('FY', {}).get(metric_name, None))
-        else:
-            # Avoid division by zero
+            prev_val = self.output.get(base_year, {}).get('FY', {}).get(metric_name)
+            current_val = self.output.get(compare_year, {}).get('FY', {}).get(metric_name)
+
+        if prev_val is None or current_val is None:
+            return None
+
+        try:
+            prev_val = int(prev_val)
+            current_val = int(current_val)
             if prev_val == 0:
                 growth = None
             else:
-                try:
-                    growth = ((current_val - prev_val) / abs(prev_val)) * 100
-                    growth = round(growth, 2)
-                except (TypeError, ZeroDivisionError):
-                    growth = None
+                growth = ((current_val - prev_val) / abs(prev_val)) * 100
+                growth = round(growth, 2)
+        except (TypeError, ZeroDivisionError):
+            growth = None
 
         return growth
-       
+
+    def period_average(self, metric_name: str, start_year: int, end_year: int, quarter: str) -> float | None:
+        """
+        Calculates the simple arithmetic average of a metric across a range of years.
+        Every year carries equal weight in the calculation.
+        
+        Useful for getting a general sense of performance over time but sensitive
+        to outlier years — a single exceptional or distressed year will pull the
+        average materially in that direction.
+
+        Args:
+            metric_name (str): The metric to average (e.g. 'ROE', 'net_profit_margin').
+            start_year (int): The first year of the period.
+            end_year (int): The last year of the period inclusive.
+            quarter (str): The period type — 'FY' for annual, 'Q1' through 'Q4' for quarterly.
+
+        Returns:
+            float: The arithmetic average rounded to 2 decimal places, or None if
+                insufficient data is available across the specified period.
+        """
+        values = []
+        for year in range(start_year, end_year + 1):
+            val = self.output.get(year, {}).get(quarter, {}).get(metric_name)
+            if val is not None:
+                values.append(val)
+
+        if not values:
+            return None
+
+        return round(sum(values) / len(values), 2)
+
+    def period_trimmed_average(self, metric_name: str, start_year: int, end_year: int, quarter: str, trim_pct: float = 0.20) -> float | None:
+        """
+        Calculates a trimmed mean of a metric across a range of years by removing
+        the highest and lowest values before averaging. This reduces the distorting
+        effect of outlier years — particularly relevant for NGX-listed companies
+        where naira devaluation cycles, one-time revaluation gains, or regulatory
+        shocks can produce values in a single year that are unrepresentative of
+        typical performance.
+
+        The trim percentage controls how aggressively outliers are removed:
+        - 0.10 (10%) — mild smoothing, removes only the most extreme values
+        - 0.20 (20%) — moderate smoothing, recommended default for NGX companies
+        - 0.33 (33%) — aggressive smoothing, suitable for periods of 10 years or more
+
+        A minimum of 4 data points is required after collection. If fewer values
+        are available the function returns None rather than producing a misleading
+        result from insufficient data.
+
+        Args:
+            metric_name (str): The metric to average (e.g. 'ROE', 'net_profit_margin').
+            start_year (int): The first year of the period.
+            end_year (int): The last year of the period inclusive.
+            quarter (str): The period type — 'FY' for annual, 'Q1' through 'Q4' for quarterly.
+            trim_pct (float): Proportion to trim from each end. Default is 0.20 (20%).
+
+        Returns:
+            float: The trimmed mean rounded to 2 decimal places, or None if insufficient
+                data is available to produce a meaningful result.
+        """
+        values = []
+        for year in range(start_year, end_year + 1):
+            val = self.output.get(year, {}).get(quarter, {}).get(metric_name)
+            if val is not None:
+                values.append(val)
+
+        if len(values) < 4:
+            return None
+
+        values.sort()
+
+        trim_count = int(len(values) * trim_pct)
+
+        if trim_count == 0:
+            trimmed = values
+        else:
+            trimmed = values[trim_count: len(values) - trim_count]
+
+        if not trimmed:
+            return None
+
+        return round(sum(trimmed) / len(trimmed), 2)
+
     def calculate_all_metrics(self, year: int, quarter: str):
         """
         Orchestrator method to run all standard metric calculations.
@@ -723,7 +886,7 @@ class Company:
         self.entity_value(year, quarter)
         self.ev_to_operating_income(year, quarter)
         self.ev_to_sales(year, quarter)
-        self.ebitda_margin(year, quarter)
+        # self.ebitda_margin(year, quarter)
         self.inventory_turnover_ratio(year, quarter, 'year')
         self.inventory_days(year, quarter, 'year')
         self.effective_tax_rate(year, quarter)
@@ -742,7 +905,11 @@ class Company:
         self.payables_turnover(year, quarter)
         self.payables_days(year, quarter)       # depends on payables_turnover
         self.cash_conversion_cycle(year, quarter) # depends on recv + inv + pay days
-   
+        self.working_capital_to_assets(year, quarter)
+        self.cash_flow_to_debt(year, quarter)
+        self.dividend_payout_ratio(year, quarter)
+        self.dividend_yield(year, quarter)
+        
     def display_metrics(self):
         """
         Prints the final calculated metrics to the console in a readable format.
@@ -754,37 +921,24 @@ class Company:
         pprint.pprint(self.output)
     
     def custom_metric(self, year, quarter, metric_name: str, formula: str):
-        """
-        Calculates a user-defined financial metric for each year using a safe arithmetic formula.
-
-        Args:
-            year (int): The year for which to calculate the metric.
-            quarter (int): The quarter for which to calculate the metric.
-            metric_name (str): Name of the custom metric.
-            formula (str): Arithmetic formula using financial parameters (e.g., 'net_profit / revenue * 100').
-
-        Returns:
-            dict: Results for each year, or error message if invalid.
-
-        Raises:
-            ValueError: If the formula is invalid or unsafe.
-        """
         import re
         try:
             from simpleeval import simple_eval
         except ImportError:
             raise ImportError("simpleeval package is required for custom metric evaluation.")
 
-        # Gather all allowed variable names from financial input
-        allowed_vars = set()
-        for fi in self.financial_inputs[year][quarter].items():
-            allowed_vars.update(fi.keys())
+        period = self.financial_inputs[year][quarter]
+        financial_input = {
+            **period.get('income_statement', {}),
+            **period.get('balance_sheet', {}),
+            **period.get('cash_flow', {}),
+        }
 
-        # Tokenize the formula and validate each token
+        allowed_vars = set(financial_input.keys())
+
         token_pattern = r"[\w\.]+|[\+\-\*/\(\)\^]"
         tokens = re.findall(token_pattern, formula)
         for token in tokens:
-            # Accept only allowed variable names, numbers, and arithmetic operators
             if not (
                 token in allowed_vars or
                 re.match(r"^[\d\.]+$", token) or
@@ -792,24 +946,18 @@ class Company:
             ):
                 raise ValueError(f"Invalid token in formula: {token}")
 
-        # Replace '^' with '**' for Python exponentiation
         safe_formula = formula.replace('^', '**')
 
-        results = {}
-        for fi in self.financial_inputs[year][quarter].items():
-            # Prepare local variables for evaluation
-            local_vars = {k: v for k, v in fi.items() if k in allowed_vars}
-            try:
-                # Evaluate formula safely using simple_eval
-                val = simple_eval(safe_formula, names=local_vars)
-                results = round(val, 2)
-            except ZeroDivisionError:
-                results = 'Division by zero'
-            except Exception as e:
-                results = f'Error: {str(e)}'
+        local_vars = {k: v for k, v in financial_input.items() if k in allowed_vars}
+        try:
+            val = simple_eval(safe_formula, names=local_vars)
+            result = round(val, 2)
+        except ZeroDivisionError:
+            result = None
+        except Exception as e:
+            result = f'Error: {str(e)}'
 
-        # Store results in output dictionary
-        self.financial_inputs[year][quarter]['metrics'][metric_name] = results
-        self.output.setdefault(year, {}).setdefault(quarter, {})[metric_name] = results
+        self.financial_inputs[year][quarter]['metrics'][metric_name] = result
+        self.output.setdefault(year, {}).setdefault(quarter, {})[metric_name] = result
 
-        return results
+        return result
