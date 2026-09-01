@@ -1,6 +1,34 @@
 #!/usr/bin/python3
 #FA.py
-# Income Statement Formulas
+
+QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4']
+CASHFLOW_DEPENDENT_METRICS = {
+    'earnings_quality_ratio',
+    'cash_flow_interest_coverage_ratio',
+    'ocf_to_capex',
+    'operating_cash_flow_ratio',
+    'FCF',
+    'fcf_margin',
+    'fcf_to_net_income',
+    'fcf_per_share',
+    'ev_to_fcf',
+    'cash_flow_to_debt',
+    'capex_to_revenue',
+}
+
+# Metrics that require balance sheet only — use point-in-time, already handled
+BALANCE_SHEET_ONLY_METRICS = {
+    'current_ratio',
+    'quick_ratio',
+    'cash_ratio',
+    'debt_to_equity',
+    'debt_to_asset',
+    'equity_ratio',
+    'equity_multiplier',
+    'working_capital_to_assets',
+    'net_debt',
+    'book_value_per_share',
+}
 
 class Company:
 
@@ -848,68 +876,254 @@ class Company:
 
         return round(sum(trimmed) / len(trimmed), 2)
 
-    def calculate_all_metrics(self, year: int, quarter: str):
+    def _period_index(self, year: int, quarter: str) -> int:
+        """Converts (year, quarter) to a single integer on a linear timeline."""
+        return year * 4 + QUARTERS.index(quarter)
+
+    def _index_to_period(self, index: int) -> tuple:
+        """Converts a linear index back to (year, quarter)."""
+        year, q_idx = divmod(index, 4)
+        return year, QUARTERS[q_idx]
+
+    def get_ttm_periods(self, year: int, quarter: str) -> list:
+        """
+        Returns the four (year, quarter) tuples that make up the
+        trailing twelve months ending at the given quarter.
+        Returned in chronological order: oldest to most recent.
+
+        Args:
+            year (int): The most recent year.
+            quarter (str): The most recent quarter — Q1, Q2, or Q3.
+
+        Returns:
+            list: Four (year, quarter) tuples in chronological order.
+
+        Raises:
+            ValueError: If quarter is Q4 or FY since TTM equals FY in that case.
+        """
+        if quarter in ('Q4', 'FY'):
+            raise ValueError(
+                "TTM is not needed for Q4 or FY — use FY data directly. "
+                "Q4 TTM is equivalent to the full fiscal year."
+            )
+        if quarter not in QUARTERS:
+            raise ValueError(f"Invalid quarter: {quarter}")
+
+        current_index = self._period_index(year, quarter)
+        periods = []
+
+        for offset in range(3, -1, -1):  # oldest to most recent
+            idx = current_index - offset
+            periods.append(self._index_to_period(idx))
+
+        return periods
+
+
+    def _build_ttm_input(self, year: int, quarter: str) -> dict:
+        """
+        Constructs a merged financial input dict representing the
+        trailing twelve months ending at the given quarter.
+
+        Income statement items are summed across four quarters.
+        Balance sheet is taken as a point-in-time snapshot from
+        the most recent quarter. Cash flow is excluded entirely
+        per design decision — cash flow metrics use FY data only.
+
+        Args:
+            year (int): The most recent year.
+            quarter (str): The most recent quarter.
+
+        Returns:
+            dict: Merged financial input dict ready for metric calculation.
+
+        Raises:
+            KeyError: If any required period is missing from financial_inputs.
+        """
+        from copy import deepcopy
+
+        periods = self.get_ttm_periods(year, quarter)
+
+        # Validate all periods exist before starting
+        for y, q in periods:
+            if y not in self.financial_inputs or q not in self.financial_inputs.get(y, {}):
+                raise KeyError(
+                    f"Missing financial data for {y} {q} — "
+                    f"required for TTM calculation ending {year} {quarter}."
+                )
+
+        # Balance sheet — point-in-time from most recent quarter
+        latest_y, latest_q = periods[-1]
+        balance_sheet = deepcopy(
+            self.financial_inputs[latest_y][latest_q].get('balance_sheet', {})
+        )
+
+        # Income statement — sum across four quarters
+        income_statement = {}
+        for y, q in periods:
+            period_is = self.financial_inputs[y][q].get('income_statement', {})
+            for key, value in period_is.items():
+                if value is None:
+                    continue
+                income_statement[key] = income_statement.get(key, 0) + value
+
+        return {
+            'income_statement': income_statement,
+            'balance_sheet':    balance_sheet,
+            'cash_flow':        {},   # excluded — cash flow is FY only
+            'metrics':          {}
+        }
+
+    def calculate_all_metrics(self, year: int, quarter: str, financial_input: dict = None):
         """
         Orchestrator method to run all standard metric calculations.
-        
-        This method calls each individual metric calculation function in sequence to fully populate the `self.output` dictionary.
+
+        When financial_input is None (default), data is fetched from
+        financial_inputs[year][quarter] as normal — permanent period mode.
+
+        When financial_input is provided (TTM mode), that dict is used
+        directly and no write-back to financial_inputs occurs. Results
+        are stored in self.output[year]['TTM'] instead.
+
+        Args:
+            year (int): The financial year.
+            quarter (str): The period — 'FY', 'Q1' through 'Q4', or 'TTM'.
+            financial_input (dict): Optional pre-built input dict for TTM mode.
         """
-        self.net_profit_margin(year, quarter)
-        self.opr_profit_margin(year, quarter)
-        self.gross_profit_margin(year, quarter)
-        self.tax_burden(year, quarter)
-        self.interest_burden(year, quarter)
-        self.nopat_margin(year, quarter)
-        self.return_on_equity(year, quarter)
-        self.equity_multiplier(year, quarter)
-        self.return_on_asset(year, quarter)
-        self.return_on_capital_employed(year, quarter)
-        self.return_on_invested_capital(year, quarter)
-        self.debt_to_equity(year, quarter)
-        self.equity_ratio(year, quarter)
-        self.debt_ratio(year, quarter)
-        self.asset_turnover_ratio(year, quarter)
-        self.capital_turnover_ratio(year, quarter)
-        self.current_ratio(year, quarter)
-        self.quick_ratio(year, quarter)
-        self.cash_ratio(year, quarter)
-        self.earnings_quality_ratio(year, quarter)
-        self.cf_interest_coverage_ratio(year, quarter)
-        self.ocf_to_capex_ratio(year, quarter)
-        self.operating_cf_ratio(year, quarter)
-        self.bvps(year, quarter)
-        self.earning_yield(year, quarter)
-        self.price_to_earnings(year, quarter)
-        self.price_to_book(year, quarter)
-        self.price_to_sales(year, quarter)
-        self.price_to_fcf(year, quarter)
-        self.entity_value(year, quarter)
-        self.ev_to_operating_income(year, quarter)
-        self.ev_to_sales(year, quarter)
-        # self.ebitda_margin(year, quarter)
-        self.inventory_turnover_ratio(year, quarter, 'year')
-        self.inventory_days(year, quarter, 'year')
-        self.effective_tax_rate(year, quarter)
-        self.ebit_interest_coverage(year, quarter)
-        self.capex_to_revenue(year, quarter)
-        self.net_debt(year, quarter)
-        self.eps(year, quarter)
-        self.revenue_per_share(year, quarter)
-        self.free_cash_flow(year, quarter)      # FCF stored first
-        self.fcf_margin(year, quarter)          # depends on FCF
-        self.fcf_to_net_income(year, quarter)   # depends on FCF
-        self.fcf_per_share(year, quarter)       # depends on FCF
-        self.ev_to_fcf(year, quarter)           # depends on FCF
-        self.receivables_turnover(year, quarter)
-        self.receivables_days(year, quarter)    # depends on receivables_turnover
-        self.payables_turnover(year, quarter)
-        self.payables_days(year, quarter)       # depends on payables_turnover
-        self.cash_conversion_cycle(year, quarter) # depends on recv + inv + pay days
-        self.working_capital_to_assets(year, quarter)
-        self.cash_flow_to_debt(year, quarter)
-        self.dividend_payout_ratio(year, quarter)
-        self.dividend_yield(year, quarter)
-        
+        ttm_mode = financial_input is not None
+        effective_quarter = 'TTM' if ttm_mode else quarter
+
+        def _run(method, *args):
+            """Calls a metric method, skipping cash-flow-dependent ones in TTM mode."""
+            method(*args)
+
+        # P&L — fully supported in TTM
+        self.net_profit_margin(year, effective_quarter)
+        self.opr_profit_margin(year, effective_quarter)
+        self.gross_profit_margin(year, effective_quarter)
+        self.tax_burden(year, effective_quarter)
+        self.interest_burden(year, effective_quarter)
+        self.nopat_margin(year, effective_quarter)
+
+        # Return ratios — supported, use IS numerator + BS denominator
+        self.return_on_equity(year, effective_quarter)
+        self.equity_multiplier(year, effective_quarter)
+        self.return_on_asset(year, effective_quarter)
+        self.return_on_capital_employed(year, effective_quarter)
+        self.return_on_invested_capital(year, effective_quarter)
+
+        # Solvency — balance sheet only, point-in-time
+        self.debt_to_equity(year, effective_quarter)
+        self.equity_ratio(year, effective_quarter)
+        self.debt_ratio(year, effective_quarter)
+
+        # Efficiency — turnover uses IS + BS, supported
+        self.asset_turnover_ratio(year, effective_quarter)
+        self.capital_turnover_ratio(year, effective_quarter)
+
+        # Liquidity — balance sheet only
+        self.current_ratio(year, effective_quarter)
+        self.quick_ratio(year, effective_quarter)
+        self.cash_ratio(year, effective_quarter)
+
+        # Cash flow metrics — skipped in TTM mode
+        if not ttm_mode:
+            self.earnings_quality_ratio(year, quarter)
+            self.cf_interest_coverage_ratio(year, quarter)
+            self.ocf_to_capex_ratio(year, quarter)
+            self.operating_cf_ratio(year, quarter)
+
+        # Per share metrics — IS numerators, supported
+        self.bvps(year, effective_quarter)
+        self.earning_yield(year, effective_quarter)
+        self.eps(year, effective_quarter)
+        self.revenue_per_share(year, effective_quarter)
+
+        # Valuation — trailing multiples, fully supported
+        self.price_to_earnings(year, effective_quarter)
+        self.price_to_book(year, effective_quarter)
+        self.price_to_sales(year, effective_quarter)
+        self.entity_value(year, effective_quarter)
+        self.ev_to_operating_income(year, effective_quarter)
+        self.ev_to_sales(year, effective_quarter)
+
+        # FCF-dependent — skipped in TTM mode
+        if not ttm_mode:
+            self.free_cash_flow(year, quarter)
+            self.fcf_margin(year, quarter)
+            self.fcf_to_net_income(year, quarter)
+            self.fcf_per_share(year, quarter)
+            self.ev_to_fcf(year, quarter)
+            self.price_to_fcf(year, quarter)
+            self.cash_flow_to_debt(year, quarter)
+            self.capex_to_revenue(year, quarter)
+
+        # Efficiency days — IS + BS, supported
+        self.receivables_turnover(year, effective_quarter)
+        self.receivables_days(year, effective_quarter)
+        self.payables_turnover(year, effective_quarter)
+        self.payables_days(year, effective_quarter)
+
+        # Inventory — skipped in TTM, requires prior year BS comparison
+        if not ttm_mode:
+            self.inventory_turnover_ratio(year, quarter, 'year')
+            self.inventory_days(year, quarter, 'year')
+
+        # CCC — skipped in TTM since inventory_days is unavailable
+        if not ttm_mode:
+            self.cash_conversion_cycle(year, quarter)
+
+        # Other metrics
+        self.effective_tax_rate(year, effective_quarter)
+        self.ebit_interest_coverage(year, effective_quarter)
+        self.net_debt(year, effective_quarter)
+        self.working_capital_to_assets(year, effective_quarter)
+
+        # Dividend metrics — skipped in TTM, use FY declared figures
+        if not ttm_mode:
+            self.dividend_payout_ratio(year, quarter)
+            self.dividend_yield(year, quarter)
+
+    def get_ttm_metrics(self, year: int, quarter: str) -> dict:
+        """
+        Public entry point for TTM metric computation.
+
+        Builds a temporary TTM financial input snapshot from the trailing
+        four quarters, runs all applicable metrics against it, stores
+        results in self.output[year]['TTM'], and returns the results.
+        The temporary snapshot is discarded after computation.
+
+        Args:
+            year (int): The most recent year.
+            quarter (str): The most recent quarter — Q1, Q2, or Q3.
+
+        Returns:
+            dict: TTM metrics stored in self.output[year]['TTM'].
+        """
+        ttm_input = self._build_ttm_input(year, quarter)
+        TTM_INCOME_STATEMENT_ITEMS = [
+            'revenue', 'cogs', 'gross_profit',
+            'operating_profit', 'profit_bfor_tax',
+            'net_profit', 'tax_expense', 'finance_cost'
+        ]
+        # Store raw TTM figures in output
+        for item in TTM_INCOME_STATEMENT_ITEMS:
+            val = ttm_input['income_statement'].get(item)
+            if val is not None:
+                self.output.setdefault(year, {}).setdefault('TTM', {})[f'TTM_{item}'] = round(val, 2)
+
+        # Temporarily inject TTM input so calculate_metrics can find it
+        if year not in self.financial_inputs:
+            self.financial_inputs[year] = {}
+        self.financial_inputs[year]['TTM'] = ttm_input
+
+        try:
+            self.calculate_all_metrics(year, quarter, financial_input=ttm_input)
+        finally:
+            # Always clean up — TTM is not a permanent period
+            del self.financial_inputs[year]['TTM']
+
+        return self.output.get(year, {}).get('TTM', {})
+    
     def display_metrics(self):
         """
         Prints the final calculated metrics to the console in a readable format.
